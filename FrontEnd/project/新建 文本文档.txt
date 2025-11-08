@@ -1,0 +1,137 @@
+import { HardhatRuntimeEnvironment } from "hardhat/types";
+import { DeployFunction } from "hardhat-deploy/types";
+import { Contract } from "ethers";
+
+/**
+ * WZH ERC20 代币合约部署脚本
+ * 
+ * 这个脚本负责部署自定义的 WZH ERC20 代币合约，并执行初始设置
+ * 包括代币信息验证和初始代币铸造
+ * 
+ * @param hre HardhatRuntimeEnvironment 对象，提供 Hardhat 运行时的各种功能
+ */
+const deployWZHToken: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
+  // 获取部署者账户信息
+  // getNamedAccounts 返回在 hardhat.config.ts 中配置的命名账户
+  const { deployer } = await hre.getNamedAccounts();
+  
+  // 获取部署功能实例，用于执行合约部署
+  const { deploy } = hre.deployments;
+
+  // 打印部署开始信息
+  console.log("🚀 开始部署 WZH 代币合约...");
+  console.log("部署者地址:", deployer);
+
+  // 部署 WZH 代币合约
+  // 使用 deploy 函数执行合约部署
+  const deployResult = await deploy("WZH", {
+    from: deployer,                    // 部署交易的发送者地址
+    args: [],                          // 合约构造函数参数（WZH 合约不需要参数）
+    log: true,                         // 是否在控制台输出部署日志
+    autoMine: true,                    // 在本地网络上自动挖矿以加速部署，对主网无影响
+    gasLimit: 4000000,                 // 设置 gas 限制以防止部署失败
+  });
+
+  // 检查部署是否成功
+  if (!deployResult.newlyDeployed) {
+    console.log("ℹ️  使用已存在的 WZH 合约:", deployResult.address);
+    return;
+  }
+
+  // 部署成功信息
+  console.log("✅ WZH 代币合约部署成功!");
+  console.log("合约地址:", deployResult.address);
+  console.log("交易哈希:", deployResult.transactionHash);
+
+  // 获取已部署的合约实例进行后续交互
+  // ethers.getContract 返回一个可以与之交互的合约实例
+  const wzhToken = await hre.ethers.getContract<Contract>("WZH", deployer);
+  
+  // ================================
+  // 合约信息验证部分
+  // ================================
+  console.log("🔍 开始验证合约信息...");
+  
+  // 读取合约的基本信息以确保部署正确
+  const name = await wzhToken.name();          // 获取代币名称
+  const symbol = await wzhToken.symbol();      // 获取代币符号
+  const decimals = await wzhToken.decimals();  // 获取小数位数
+  const totalSupply = await wzhToken.totalSupply(); // 获取总供应量
+  const deployerBalance = await wzhToken.balanceOf(deployer); // 获取部署者余额
+
+  // 输出验证信息
+  console.log("📊 合约验证信息:");
+  console.log("代币名称:", name);
+  console.log("代币符号:", symbol);
+  console.log("小数位数:", decimals.toString());
+  console.log("总供应量:", totalSupply.toString());
+  console.log("部署者余额:", deployerBalance.toString());
+
+  // ================================
+  // 初始代币铸造部分（可选）
+  // ================================
+  
+  // 检查是否需要铸造初始代币（总供应量为0时）
+  if (totalSupply === 0n) {
+    console.log("🪙 检测到总供应量为0，开始铸造初始代币...");
+    
+    try {
+      // 定义铸造数量：100万个代币，转换为带18位小数的格式
+      const mintAmount = hre.ethers.parseUnits("1000000", 18);
+      
+      console.log(`铸造数量: ${mintAmount} 个代币 (100万 WZH)`);
+      
+      // 执行铸造交易：向部署者地址铸造代币
+      const mintTx = await wzhToken.mint(deployer, mintAmount);
+      console.log("⏳ 铸造交易已发送，等待确认...");
+      
+      // 等待交易被矿工确认
+      const receipt = await mintTx.wait();
+      console.log("✅ 铸造交易已确认，区块:", receipt?.blockNumber);
+      
+      // 重新读取合约状态以验证铸造结果
+      const newTotalSupply = await wzhToken.totalSupply();
+      const newDeployerBalance = await wzhToken.balanceOf(deployer);
+      
+      console.log("📈 铸造后状态:");
+      console.log("新的总供应量:", newTotalSupply.toString());
+      console.log("新的部署者余额:", newDeployerBalance.toString());
+      
+    } catch (error) {
+      // 错误处理：铸造失败时的处理逻辑
+      console.error("❌ 代币铸造失败:", error);
+      throw error; // 重新抛出错误，让部署过程失败
+    }
+  } else {
+    // 如果总供应量不为0，说明合约可能已经初始化过
+    console.log("ℹ️  合约已有供应量，跳过初始铸造");
+  }
+
+  // 部署完成信息
+  console.log("🎉 WZH 代币部署和初始化完成!");
+  console.log("=========================================");
+};
+
+// 导出部署函数
+export default deployWZHToken;
+
+// ================================
+// 标签定义部分
+// ================================
+
+/**
+ * 部署标签说明：
+ * 标签用于有选择性地运行特定的部署脚本
+ * 当有多个部署文件时，可以通过标签指定只运行某些脚本
+ * 
+ * 使用示例：
+ * yarn deploy --tags WZHToken                    # 只部署 WZH 代币
+ * yarn deploy --tags ERC20                       # 部署所有 ERC20 相关合约
+ * yarn deploy --network potos_testnet --tags WZHToken  # 在指定网络上部署
+ * 
+ * 标签含义：
+ * - WZHToken: 主要标签，标识 WZH 代币合约部署
+ * - ERC20: 分类标签，标识这是一个 ERC20 标准代币
+ * - mock: 类型标签，标识这是一个模拟/测试代币
+ */
+deployWZHToken.tags = ["WZHToken", "ERC20", "mock"];
